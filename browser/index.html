@@ -39,12 +39,18 @@
         </section>
         <section class="panel" aria-labelledby="detector-heading">
           <div class="section-head"><h2 id="detector-heading">Detection</h2><button id="defaults" type="button" class="text-button">Restore defaults</button></div>
+          <div class="fields cnn-settings">
+            <div>
+              <label for="cnn-model">CNN model</label>
+              <select id="cnn-model" required disabled></select>
+              <p class="hint" id="cnn-empty" hidden></p>
+            </div>
+          </div>
           <div class="fields" id="detection-fields"></div>
           <p class="hint">The top and bottom 10% of each panorama are excluded.</p>
           <details>
             <summary>Advanced detection</summary>
             <div class="fields" id="advanced-fields"></div>
-            <p class="hint model" id="model"></p>
           </details>
         </section>
         <section class="panel" aria-labelledby="depth-heading">
@@ -67,6 +73,7 @@
         <section class="panel monitor" aria-labelledby="monitor-heading">
           <div class="section-head"><h2 id="monitor-heading">Run monitor</h2><span id="state" class="status">Ready</span></div>
           <p class="run-name" id="run-name" hidden></p>
+          <p class="run-name" id="run-model" hidden></p>
           <p class="run-name" id="run-directory" hidden></p>
           <ol id="stages" class="stages">
             <li data-stage="camera1"><span class="stage-dot" aria-hidden="true"></span><div><strong>Detect camera 1</strong><small></small></div></li>

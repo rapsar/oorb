@@ -36,6 +36,7 @@ h1 { font-size: clamp(1.85rem, 4vw, 2.8rem); letter-spacing: -.045em; margin: 0 
 h2 { font-size: 1rem; line-height: 1.35; margin: 0 0 13px; font-weight: 660; letter-spacing: -.016em; }
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 7px; }
 .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.fields.cnn-settings { grid-template-columns: minmax(0, 1fr); margin-bottom: 12px; }
 .movie-fields, .depth-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fields label { display: block; font-size: .79rem; color: var(--muted); margin-bottom: 5px; }
 input, select, button { font: inherit; }
@@ -66,7 +67,7 @@ dialog::backdrop { background: #0b1211c7; }
 details { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 9px; }
 details .fields { margin-top: 11px; }
 summary { cursor: pointer; font-size: .81rem; color: #c8d8cc; }
-.model { font-family: var(--mono); overflow-wrap: anywhere; }
+#cnn-empty { overflow-wrap: anywhere; }
 button { cursor: pointer; }
 .text-button { border: 0; background: none; color: var(--accent); padding: 4px 0; font-size: .76rem; }
 .text-button:hover { text-decoration: underline; }

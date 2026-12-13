@@ -16,6 +16,10 @@ python -m pip install -r requirements.txt
 
 Bring a compatible PyTorch flash classifier checkpoint and the training project that defines its architecture. The checkpoint contains `config` and `model_state_dict`. OOrb imports `build_model` from `training/models.py` in that project. If your checkpoint lives under the training project, OOrb can usually discover it automatically. Use trusted local checkpoints and training code. Movies and model weights are stored separately from this repository.
 
+Place local `.pt`, `.pth`, or `.ckpt` checkpoints or links to them in `models/`. The browser lists checkpoints in subfolders too. A checkpoint passed with `--checkpoint` is preselected. Otherwise OOrb uses `models/default.pt` when present, then the first available checkpoint by name. Use `--cnn-dir` to choose a different folder. When adding models, reload the processing page to refresh the list.
+
+Each checkpoint can use the training project it resides in, including through a symlink. Checkpoints copied into `models/` can use the default checkpoint's training project if they share its architecture. Use `--cnn-model-root` to specify a shared training project explicitly.
+
 ## Browser app
 
 ```sh
@@ -24,9 +28,9 @@ python local_app.py --checkpoint /path/to/best.pt --cnn-model-root /path/to/trai
 
 <a href="http://127.0.0.1:8766/" target="_blank" rel="noopener">Open OOrb on your machine</a>. On GitHub, Command-click (Mac) or Ctrl-click (Windows/Linux) to open it in a new tab.
 
-Browse for two local movies, enter the measured distance between the cameras in meters, and select **Run full pipeline**. Use **Restore defaults** to reset the detection preset. The movies are decoded locally. Select **Open 3D viewer** on a completed run to rotate the reconstruction and scrub through time in a new tab.
+Browse for two local movies, select a **CNN model** under Detection, enter the measured distance between the cameras in meters, and select **Run full pipeline**. Use **Restore defaults** to reset the detection preset. The movies are decoded locally. Select **Open 3D viewer** on a completed run to rotate the reconstruction and scrub through time in a new tab.
 
-The output folder defaults to the first movie's folder. You can select another folder in the app. Each run writes a new `oorb-…` subfolder containing the two detection CSVs, the reconstruction CSV, calibration and settings JSON, and the pipeline log. The detection CSVs retain original-frame coordinates, zero-based frame numbers, timestamps, and classifier scores.
+The output folder defaults to the first movie's folder. You can select another folder in the app. Each run writes a new `oorb-…` subfolder containing the two detection CSVs, the reconstruction CSV, calibration and settings JSON, and the pipeline log. The settings record the checkpoint used for both movies. The detection CSVs retain original-frame coordinates, zero-based frame numbers, timestamps, and classifier scores.
 
 ## Command line
 

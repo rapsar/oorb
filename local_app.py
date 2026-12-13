@@ -18,6 +18,7 @@ from threading import Event, Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+from cnn_models import discover_checkpoints, find_model_root
 from panorama import analysis_frame_bounds
 
 
@@ -172,6 +173,17 @@ class Runs:
         settings = settings_from(body.get('settings', {}))
         if settings['baseline_m'] is None and not allow_baseline_units:
             raise ValueError('Enter the measured distance between the cameras in meters')
+
+        checkpoints, default = discover_checkpoints(self.options.cnn_dir, self.options.checkpoint)
+        if not checkpoints:
+            raise ValueError(f'Add a CNN checkpoint to {self.options.cnn_dir} or supply --checkpoint')
+        model = body.get('cnn_model', default)
+        if not isinstance(model, str) or model not in checkpoints:
+            raise ValueError('Choose an available CNN checkpoint. Reload the app to update the list.')
+        checkpoint = checkpoints[model]
+        model_root = find_model_root(checkpoint, self.options.cnn_model_root, fallback=checkpoints[default])
+        cnn = {'name': model, 'checkpoint': str(checkpoint), 'model_root': str(model_root)}
+
         parent = choose_output_directory(movies[0], body.get('output_directory'))
         with self.lock:
             if self.active is not None:
@@ -183,12 +195,13 @@ class Runs:
             folder.mkdir(parents=True)
             job = {'id': job_id, 'created': datetime.now(timezone.utc).isoformat(), 'state': 'running',
                    'stage': 'prepare', 'movies': [path.name for path in movies], 'settings': settings,
+                   'cnn_model': model,
                    'output_dir': str(folder), 'frames': [0, 0], 'totals': [0, 0], 'accepted': [None, None],
                    'message': 'Reading movie metadata'}
             self.jobs[job_id] = job
             self.active = job_id
             self.cancelled.clear()
-            self.worker = Thread(target=self._run, args=(job_id, folder, movies, settings), daemon=True)
+            self.worker = Thread(target=self._run, args=(job_id, folder, movies, settings, cnn), daemon=True)
             self.worker.start()
             return job.copy()
 
@@ -231,7 +244,7 @@ class Runs:
         if status:
             raise ValueError(last or f'Pipeline process exited with status {status}')
 
-    def _run(self, job_id, folder, movies, settings):
+    def _run(self, job_id, folder, movies, settings, cnn):
         try:
             from reconstruct import video_metadata
 
@@ -245,10 +258,11 @@ class Runs:
                 raise ValueError('At least eight frames must remain in both movies after trimming')
             self.update(job_id, totals=totals)
             (folder / 'settings.json').write_text(json.dumps({'movies': [str(movie) for movie in movies],
-                                                             'settings': settings}, indent=2) + '\n', encoding='utf-8')
+                                                             'settings': settings, 'cnn': cnn}, indent=2) + '\n',
+                                                   encoding='utf-8')
             with (folder / 'pipeline.log').open('w', encoding='utf-8') as log:
                 for index, movie in enumerate(movies, 1):
-                    self._detect(job_id, folder, settings, log, index, movie)
+                    self._detect(job_id, folder, settings, cnn, log, index, movie)
                 self.update(job_id, stage='reconstruct', message='Synchronizing, estimating pose, and triangulating')
                 command = [sys.executable, '-Bu', str(PROJECT / 'reconstruct.py'),
                            str(folder / 'camera1.csv'), str(folder / 'camera2.csv'),
@@ -276,13 +290,12 @@ class Runs:
                 with self.lock:
                     self.active = None
 
-    def _detect(self, job_id, folder, settings, log, index, movie):
+    def _detect(self, job_id, folder, settings, cnn, log, index, movie):
         self.update(job_id, stage=f'camera{index}', message=f'Opening {movie.name}')
         command = [str(self.options.detector_python), '-Bu', str(PROJECT / 'tests' / 'benchmark_candidates.py'),
                    str(movie), '--progress-interval', '750', '--cnn-python', str(self.options.cnn_python),
-                   '--cnn-checkpoint', str(self.options.checkpoint), '--detections-csv', str(folder / f'camera{index}.csv')]
-        if self.options.cnn_model_root:
-            command.extend(('--cnn-model-root', str(self.options.cnn_model_root)))
+                   '--cnn-checkpoint', cnn['checkpoint'], '--cnn-model-root', cnn['model_root'],
+                   '--detections-csv', str(folder / f'camera{index}.csv')]
         for key, value in settings.items():
             if not FIELDS[key].get('reconstruction'):
                 command.extend(('--' + key.replace('_', '-'), str(value)))
@@ -351,12 +364,14 @@ class Handler(BaseHTTPRequestHandler):
                 self._send((ASSETS / filename).read_bytes(), media + '; charset=utf-8')
             elif path == '/api/config':
                 options = self.runs.options
+                models, default_model = discover_checkpoints(options.cnn_dir, options.checkpoint)
                 movies = [{ 'name': movie.name, 'path': str(movie.resolve()) }
                           for root in options.movie_root for movie in sorted(root.iterdir())
                           if movie.is_file() and movie.suffix.lower() in MOVIES]
                 self._json({'movies': movies, 'fields': FIELDS,
                             'movie_directory': str(options.movie_root[0]),
-                            'checkpoint': f'{options.checkpoint.parent.name}/{options.checkpoint.name}'})
+                            'cnn_models': list(models), 'default_cnn_model': default_model,
+                            'cnn_directory': str(options.cnn_dir)})
             elif path == '/api/browse':
                 query = parse_qs(request.query)
                 self._json(browse_directory(query.get('directory', [str(self.runs.options.movie_root[0])])[0]))
@@ -419,7 +434,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def add_runtime_arguments(parser):
-    parser.add_argument('--checkpoint', required=True, type=Path)
+    parser.add_argument('--checkpoint', type=Path, help='Default PyTorch checkpoint')
+    parser.add_argument('--cnn-dir', type=Path, default=PROJECT / 'models', help='Local checkpoint folder')
     parser.add_argument('--detector-python', type=Path, default=Path(sys.executable))
     parser.add_argument('--cnn-python', type=Path, default=Path(sys.executable))
     parser.add_argument('--cnn-model-root', type=Path)
@@ -428,12 +444,18 @@ def add_runtime_arguments(parser):
 
 def prepare_runtime(parser, options):
     options.runs_dir = options.runs_dir.resolve()
-    options.checkpoint = options.checkpoint.resolve()
+    options.cnn_dir = options.cnn_dir.expanduser().resolve()
+    if options.cnn_dir.exists() and not options.cnn_dir.is_dir():
+        parser.error(f'CNN folder is not a directory: {options.cnn_dir}')
+    if options.checkpoint is not None:
+        options.checkpoint = options.checkpoint.expanduser().absolute()
+        if not options.checkpoint.is_file():
+            parser.error(f'Checkpoint does not exist: {options.checkpoint}')
     options.detector_python = options.detector_python.expanduser().absolute()
     options.cnn_python = options.cnn_python.expanduser().absolute()
     if options.cnn_model_root:
-        options.cnn_model_root = options.cnn_model_root.resolve()
-    for path in (options.checkpoint, options.detector_python, options.cnn_python):
+        options.cnn_model_root = options.cnn_model_root.expanduser().resolve()
+    for path in (options.detector_python, options.cnn_python):
         if not path.is_file():
             parser.error(f'File does not exist: {path}')
 

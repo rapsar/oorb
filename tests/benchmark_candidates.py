@@ -27,6 +27,7 @@ SLOTS = 3
 
 # This executable also runs directly from tests/.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from cnn_models import find_model_root
 from panorama import analysis_frame_bounds, usable_rows
 
 
@@ -411,7 +412,7 @@ def main():
                 writer = csv.writer(file)
                 writer.writerow(('frame', 'timestamp_s', 'x_px', 'y_px', 'cnn_score'))
             if config.cnn_checkpoint is not None:
-                from cnn_inference import CnnPass, find_model_root
+                from cnn_inference import CnnPass
 
                 model_root = find_model_root(config.cnn_checkpoint, config.cnn_model_root)
                 cnn = CnnPass(config, model_root, writer)

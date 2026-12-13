@@ -11,14 +11,6 @@ from threading import Event, Thread
 from time import perf_counter
 
 
-def find_model_root(checkpoint, explicit_root):
-    roots = (explicit_root,) if explicit_root is not None else checkpoint.resolve().parents
-    for root in roots:
-        if (root / 'training' / 'models.py').is_file():
-            return root
-    raise ValueError('Could not find training/models.py. Set --cnn-model-root to the training project.')
-
-
 class CnnPass:
     """Queue a bounded number of batches while the video pipeline continues."""
 

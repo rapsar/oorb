@@ -7,6 +7,8 @@ const stageNames = ["camera1", "camera2", "reconstruct"];
 const stateNames = { running: "Running", complete: "Complete", failed: "Failed", cancelled: "Stopped" };
 const form = byId("run-form");
 const runButton = byId("run");
+const cnnModel = byId("cnn-model");
+let defaultModel = "";
 let current = null;
 let timer;
 let busy = false;
@@ -159,10 +161,12 @@ const count = value => value.toLocaleString();
 function showRun(job) {
   current = job;
   busy = job?.state === "running";
-  runButton.disabled = busy;
+  runButton.disabled = busy || !cnnModel.value;
   const name = byId("run-name");
   name.hidden = !job;
   name.textContent = job ? job.movies.join(" / ") : "";
+  byId("run-model").hidden = !job?.cnn_model;
+  byId("run-model").textContent = job?.cnn_model ? `CNN · ${job.cnn_model}` : "";
   byId("run-directory").hidden = !job?.output_dir;
   byId("run-directory").textContent = job?.output_dir || "";
   const state = byId("state");
@@ -264,13 +268,13 @@ form.addEventListener("submit", async event => {
   try {
     const movies = cameras.map(camera => byId(`movie${camera}`).value.trim());
     const output_directory = byId("output-directory").value.trim() || null;
-    const job = await api("/api/runs", { movies, output_directory, settings: settings() });
+    const job = await api("/api/runs", { movies, output_directory, cnn_model: cnnModel.value, settings: settings() });
     showRun(job);
     schedulePoll();
     if (matchMedia("(max-width: 800px)").matches) byId("monitor-heading").scrollIntoView({ block: "start" });
   } catch (error) {
     formError(error.message);
-    runButton.disabled = false;
+    runButton.disabled = !cnnModel.value;
   }
 });
 
@@ -287,6 +291,7 @@ byId("stop").addEventListener("click", async () => {
 
 byId("defaults").addEventListener("click", () => {
   for (const { input, spec } of fields.values()) input.value = spec.default ?? "";
+  cnnModel.value = defaultModel;
   syncFilter();
   formError("");
 });
@@ -297,7 +302,16 @@ async function init() {
     movieDirectory = config.movie_directory;
     movieControls(config.movies);
     settingControls(config.fields);
-    byId("model").textContent = `Model ${config.checkpoint}`;
+    defaultModel = config.default_cnn_model ?? "";
+    const available = config.cnn_models.length > 0;
+    cnnModel.replaceChildren(...config.cnn_models.map(name => option(name, name)));
+    cnnModel.value = defaultModel;
+    cnnModel.disabled = !available;
+    if (!available) {
+      cnnModel.append(option("", "No CNNs available"));
+      byId("cnn-empty").textContent = `Add a checkpoint to ${config.cnn_directory}, then reload this page.`;
+      byId("cnn-empty").hidden = false;
+    }
     await refreshRuns(true);
   } catch (error) {
     formError(error.message);
