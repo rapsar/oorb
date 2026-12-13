@@ -1,21 +1,45 @@
-![qroclbp9qe8m3d9hahj](https://github.com/user-attachments/assets/0fa0d3f3-88ec-4a1f-ab0c-2f1e7c874d61)
+# OOrb
 
-# OOrb: tracking and triangulating firefly flashes in steroscopic 360-degree video recordings
+OOrb detects and reconstructs firefly flashes from paired 360° equirectangular movies. It synchronizes the cameras from their flash-count time series, estimates relative pose from corresponding flash rays, and triangulates matched detections.
 
-**oorb** is a Matlab project to analyse in-field recordings of firefly display. 
+## Setup
 
-## Features
-- **Orbit class**: defines Orbit class to store and access intermediate data (new)
-- **CNN based flash detection**: reliable flash identification based on trained firefly-net network
-- **Calibration-free triangulation**: estimates camera delay and pose from the data, no in-field calibration needed
-- **Trajectory generation**: concatenates flashes into streaks and trajectories
+Clone the repository and install the Python dependencies in a virtual environment. The detector builds a small EWMA kernel with `cc`. Use Xcode Command Line Tools on macOS or a C compiler on Linux.
 
-## To-Do
-- optimize tracking for speed (ongoing)
-- Python version (soon)
-
-## Installation
-Clone the repository:
-```bash
-git clone https://github.com/your-username/oorb.git
+```sh
+git clone https://github.com/rapsar/oorb.git
 cd oorb
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+Bring a compatible PyTorch flash classifier checkpoint and the training project that defines its architecture. The checkpoint contains `config` and `model_state_dict`. OOrb imports `build_model` from `training/models.py` in that project. If your checkpoint lives under the training project, OOrb can usually discover it automatically. Use trusted local checkpoints and training code. Movies and model weights are stored separately from this repository.
+
+## Browser app
+
+```sh
+python local_app.py --checkpoint /path/to/best.pt --cnn-model-root /path/to/training-project
+```
+
+Open [OOrb on your machine](http://127.0.0.1:8766/). Browse for two local movies, enter the measured distance between the cameras in meters, and select **Run full pipeline**. Use **Restore defaults** to reset the detection preset. The movies are decoded locally. Select **Open 3D viewer** on a completed run to rotate the reconstruction and scrub through time.
+
+The output folder defaults to the first movie's folder. You can select another folder in the app. Each run writes a new `oorb-…` subfolder containing the two detection CSVs, the reconstruction CSV, calibration and settings JSON, and the pipeline log. The detection CSVs retain original-frame coordinates, zero-based frame numbers, timestamps, and classifier scores.
+
+## Command line
+
+Run the same pipeline without starting the app.
+
+```sh
+python process.py "/path/to/camera 1.mp4" "/path/to/camera 2.mp4" \
+  --checkpoint /path/to/best.pt \
+  --cnn-model-root /path/to/training-project \
+  --baseline-m 1.25 \
+  --output-dir /path/to/results
+```
+
+Replace `1.25` with your measured camera spacing. If that measurement is unavailable, use `--baseline-units` in place of `--baseline-m`. The CLI also writes a standalone `viewer.html` to the run folder.
+
+The standard settings use green, a 1 s EWMA, raw foreground thresholding, a 0.5 CNN cutoff, and 2° minimum parallax. Synchronization correlates `log(1 + count)`. Processing excludes detections in the top and bottom 10% of each panorama and skips the first 60 seconds by default. Use `--skip-initial-s 0` to process from the start, or set a different cut. Run `python process.py --help` to see all parameters.
+
+The [MATLAB implementation](https://github.com/rapsar/oorb/tree/matlab) is on the `matlab` branch.

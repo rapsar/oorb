@@ -1,5 +1,34 @@
-*.DS_Store
-*.csv
+.DS_Store
 *.asv
 private/
+sandbox/
 
+# Local movies and run outputs
+mov/
+movies/
+videos/
+*.[mM][pP]4
+*.[mM][oO][vV]
+*.[mM][kK][vV]
+*.[mM]4[vV]
+*.[aA][vV][iI]
+*.360
+*.[wW][eE][bB][mM]
+*.[mM][pP][eE][gG]
+*.[mM][pP][gG]
+*.csv
+outputs/
+orbs/
+runs-local/
+oorb-*/
+
+# Local Python and model files
+__pycache__/
+*.py[cod]
+.venv/
+.vscode/
+.env
+*.pt
+*.pth
+*.ckpt
+*.onnx

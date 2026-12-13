@@ -1,0 +1,7 @@
+av
+matplotlib
+numpy
+opencv-python
+pillow
+scipy
+torch>=2.5

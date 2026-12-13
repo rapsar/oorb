@@ -1,0 +1,735 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>__TITLE__ · 3D flash viewer</title>
+<style>
+  :root {
+    color-scheme: dark;
+    font-family: system-ui, -apple-system, sans-serif;
+    --page: #101716;
+    --panel: #151e1c;
+    --line: #2d3d38;
+    --text: #e5ede6;
+    --muted: #a6b6ae;
+    --accent: #d4efb6;
+    --flash: #ffe5a0;
+    --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); }
+  main { max-width: 1460px; margin: auto; padding: clamp(16px, 3vw, 40px); }
+  .back { color: var(--accent); display: inline-block; margin-bottom: 12px; font-size: .83rem; text-underline-offset: .2em; }
+  header { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: clamp(1.65rem, 4vw, 2.7rem); font-weight: 640; letter-spacing: -.045em; }
+  .units, .legend, .help, .tick-labels, .frames, .active-count, label { color: var(--muted); }
+  .units { margin: 0 0 4px; font-size: .83rem; text-align: right; line-height: 1.4; }
+  .viewer { border: 1px solid var(--line); border-radius: 15px; overflow: hidden; background: var(--panel); }
+  .comparison {
+    display: flex; align-items: center; gap: 8px 13px; flex-wrap: wrap;
+    padding: 10px 19px; border-bottom: 1px solid var(--line);
+  }
+  .comparison[hidden] { display: none; }
+  .comparison-label { color: var(--muted); font-size: .79rem; font-weight: 550; }
+  .comparison-buttons { display: flex; gap: 5px; }
+  .comparison-buttons button { display: inline-flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 72px; }
+  .comparison-buttons button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #182317; }
+  .comparison-buttons small { opacity: .8; font: .72rem var(--mono); }
+  #retention { color: var(--muted); font-size: .76rem; }
+  .scene {
+    position: relative;
+    height: clamp(360px, 58svh, 690px);
+    background: radial-gradient(ellipse at 50% 44%, #172722 0%, #111b18 58%, #0c1412 100%);
+    border-bottom: 1px solid var(--line);
+  }
+  #viewport { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #viewport:active { cursor: grabbing; }
+  #viewport:focus-visible { outline-offset: -4px; }
+  .view-controls { position: absolute; display: flex; gap: 6px; top: 15px; right: 15px; }
+  button, select {
+    border: 1px solid var(--line); border-radius: 7px; background: #1b2824; color: var(--text);
+    min-height: 35px; padding: 6px 10px; font: inherit; font-size: .83rem;
+  }
+  button { cursor: pointer; }
+  button:hover, select:hover { border-color: #71887b; background: #23332d; }
+  button:disabled { opacity: .4; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .zoom { min-width: 35px; padding: 4px; font-size: 1rem; }
+  .legend {
+    position: absolute; top: 20px; left: 19px; display: flex; flex-wrap: wrap; gap: 11px 17px;
+    margin: 0; font-size: .76rem; pointer-events: none;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; }
+  .sample { display: inline-block; width: 7px; height: 7px; border-radius: 50%; }
+  .sample.active { background: var(--flash); box-shadow: 0 0 7px #ffe5a07a; }
+  .sample.inactive { background: #709b90; }
+  .help { margin: 0; position: absolute; bottom: 15px; left: 19px; font-size: .76rem; pointer-events: none; }
+  .touch-help { display: none; }
+  .inspection {
+    position: absolute; top: 58px; right: 15px; max-width: min(270px, calc(100% - 30px));
+    padding: 11px 36px 10px 12px; background: #17221ff2; border: 1px solid #4a5e52;
+    border-radius: 8px; font-size: .81rem; line-height: 1.55;
+  }
+  .inspection[hidden] { display: none; }
+  .inspection strong { color: var(--flash); font-weight: 600; }
+  .inspection .position { color: var(--muted); font-family: var(--mono); font-size: .75rem; }
+  #close-details { position: absolute; top: 4px; right: 4px; border: 0; min-height: 28px; padding: 3px 7px; }
+  .time-panel { padding: 14px 19px 16px; }
+  .time-status { display: flex; align-items: baseline; gap: 9px 14px; flex-wrap: wrap; margin-bottom: 7px; }
+  #time-text { font: 530 clamp(1.25rem, 3vw, 1.65rem) var(--mono); letter-spacing: -.035em; }
+  .frames { font: .75rem var(--mono); }
+  .active-count { margin-left: auto; font-size: .79rem; white-space: nowrap; }
+  .active-count strong { color: var(--flash); font-weight: 640; }
+  #density { width: 100%; height: 45px; display: block; cursor: ew-resize; touch-action: none; }
+  #scrub {
+    appearance: none; display: block; width: 100%; margin: 0; height: 22px; border-radius: 4px;
+    background: transparent; accent-color: var(--accent); cursor: ew-resize;
+  }
+  #scrub::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: #40554a; }
+  #scrub::-moz-range-track { height: 4px; border-radius: 4px; background: #40554a; }
+  #scrub::-webkit-slider-thumb {
+    appearance: none; width: 14px; height: 14px; margin-top: -5px;
+    border-radius: 50%; border: 2px solid #101b15; background: var(--accent);
+  }
+  #scrub::-moz-range-thumb { width: 11px; height: 11px; border-radius: 50%; border: 2px solid #101b15; background: var(--accent); }
+  .tick-labels { display: flex; justify-content: space-between; font: .73rem var(--mono); user-select: none; }
+  .transport { margin-top: 15px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .playback, .settings { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .settings { gap: 9px 15px; }
+  #play { color: #172016; background: var(--accent); border-color: var(--accent); font-weight: 655; min-width: 79px; }
+  #play:hover { background: #e3f7cf; }
+  .settings label { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; white-space: nowrap; }
+  #context { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+  @media (max-width: 650px) {
+    header { flex-direction: column; align-items: start; gap: 3px; margin-bottom: 13px; }
+    .units { margin: 0; text-align: left; }
+    .scene { height: clamp(330px, 48svh, 500px); }
+    .view-controls { top: 9px; right: 9px; }
+    .legend { display: grid; gap: 6px; top: 12px; left: 11px; font-size: .70rem; }
+    .time-panel { padding: 12px; }
+    .time-status { gap: 6px 9px; }
+    .help { left: 11px; bottom: 11px; font-size: .7rem; }
+    .active-count { margin-left: 0; }
+    .inspection { right: 9px; top: 57px; }
+  }
+  @media (pointer: coarse) {
+    button, select { min-height: 43px; }
+    .desktop-help { display: none; }
+    .touch-help { display: inline; }
+  }
+  @media (max-width: 365px) {
+    .legend { top: 57px; }
+    .inspection { top: 93px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  __APP_NAV__
+  <header>
+    <h1>__TITLE__</h1>
+    <p class="units"><span id="total"></span> paired detections · __UNITS__</p>
+  </header>
+  <section class="viewer" aria-label="3D flash viewer">
+    <div id="comparison" class="comparison" hidden>
+      <span id="comparison-label" class="comparison-label">Minimum parallax</span>
+      <div id="parallax-buttons" class="comparison-buttons" role="group" aria-labelledby="comparison-label"></div>
+      <span id="retention" role="status"></span>
+    </div>
+    <div class="scene">
+      <canvas id="viewport" tabindex="0" aria-label="3D flash positions. Drag or use arrow keys to rotate, and use plus or minus to zoom."></canvas>
+      <p class="legend"><span><i class="sample active"></i> Flash trail</span><span id="context-legend"><i class="sample inactive"></i> Other times</span></p>
+      <div class="view-controls" role="group" aria-label="Camera view">
+        <button class="zoom" id="zoom-out" type="button" aria-label="Zoom out">−</button>
+        <button class="zoom" id="zoom-in" type="button" aria-label="Zoom in">+</button>
+        <button id="top" type="button">Top</button>
+        <button id="reset" type="button">Reset view</button>
+      </div>
+      <div id="details" class="inspection" hidden>
+        <strong id="point-time"></strong>
+        <div id="point-frames"></div>
+        <div id="point-position" class="position"></div>
+        <button type="button" id="close-details" aria-label="Clear flash selection">×</button>
+      </div>
+      <p class="help"><span class="desktop-help">Drag to rotate · Scroll to zoom · Shift-drag to pan</span><span class="touch-help">Drag to rotate · Pinch to zoom</span></p>
+    </div>
+    <div class="time-panel">
+      <div class="time-status">
+        <output id="time-text" for="scrub" aria-live="off"></output>
+        <span class="frames" id="frames"></span>
+        <span class="active-count" id="count"></span>
+      </div>
+      <canvas id="density" aria-hidden="true"></canvas>
+      <input id="scrub" type="range" aria-label="Camera 1 time" step="1">
+      <div class="tick-labels" aria-hidden="true"><span id="start-time"></span><span id="mid-time"></span><span id="end-time"></span></div>
+      <div class="transport">
+        <div class="playback" role="group" aria-label="Playback">
+          <button id="previous" type="button" aria-label="Previous flash">‹ Flash</button>
+          <button id="play" type="button" aria-keyshortcuts="Space">▶ Play</button>
+          <button id="next" type="button" aria-label="Next flash">Flash ›</button>
+        </div>
+        <div class="settings">
+          <label for="speed">Speed <select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select></label>
+          <label for="trail">Trail <select id="trail"><option value="0">Current frame</option><option value="0.25">0.25 s</option><option value="0.5">0.5 s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></label>
+          <label for="context"><input id="context" type="checkbox" checked> Context</label>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script id="reconstruction" type="application/json">__RECONSTRUCTION__</script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const data = JSON.parse(byId("reconstruction").textContent);
+const { fps, offset, firstFrame, lastFrame, camera2 } = data;
+const viewport = byId("viewport");
+const density = byId("density");
+const scrub = byId("scrub");
+const trail = byId("trail");
+const context = byId("context");
+const playButton = byId("play");
+const ctx = viewport.getContext("2d");
+const plot = density.getContext("2d");
+const cameras = [[0, 0, 0], camera2];
+const baseline = Math.hypot(...camera2) || 1;
+const defaultVariant = { minParallaxDeg: data.minParallaxDeg, points: data.points };
+const variants = [defaultVariant, ...(data.parallaxAlternatives || [])].sort((a, b) => a.minParallaxDeg - b.minParallaxDeg);
+const fitPoints = cameras.slice();
+let maxBin = 0;
+for (const variant of variants) {
+  variant.frames = variant.points.map(point => point[0]);
+  variant.xyz = variant.points.map(point => point.slice(1, 4));
+  variant.stride = Math.max(1, Math.ceil(variant.points.length / 12000));
+  variant.bins = new Uint32Array(240);
+  for (const frameNumber of variant.frames) {
+    const bin = Math.floor((frameNumber - firstFrame) / (lastFrame - firstFrame + 1) * variant.bins.length);
+    maxBin = Math.max(maxBin, ++variant.bins[bin]);
+  }
+  for (const position of variant.xyz) fitPoints.push(position);
+}
+let activeVariant = defaultVariant;
+const TAU = 2 * Math.PI;
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const bounds = [[0, 0], [0, 0], [0, 0]];
+for (const point of fitPoints) {
+  for (let axis = 0; axis < 3; axis++) {
+    bounds[axis][0] = Math.min(bounds[axis][0], point[axis]);
+    bounds[axis][1] = Math.max(bounds[axis][1], point[axis]);
+  }
+}
+const pivot = bounds.map(([min, max]) => (min + max) / 2);
+const view = { yaw: -1.2, pitch: 0.76, target: pivot.slice(), distance: 90, fit: true };
+const screen = { w: 1, h: 1, dpr: 1, tw: 1, th: 1 };
+let frame = firstFrame;
+let activeStart = 0;
+let activeEnd = 0;
+let playing = false;
+let startTime = 0;
+let playhead = 0;
+let playingRate = 1;
+let raf = 0;
+let viewDirty = true;
+let selected = -1;
+let projected = [];
+let basis;
+
+function lowerBound(frames, value) {
+  let left = 0, right = frames.length;
+  while (left < right) {
+    const mid = (left + right) >>> 1;
+    if (frames[mid] < value) left = mid + 1;
+    else right = mid;
+  }
+  return left;
+}
+
+function initialFrame() {
+  const flashFrames = activeVariant.frames;
+  let start = 0, max = 0, choice = flashFrames[0] ?? firstFrame;
+  for (let end = 0; end < flashFrames.length; end++) {
+    while (flashFrames[end] - flashFrames[start] > fps) start++;
+    if (end - start + 1 > max) {
+      max = end - start + 1;
+      choice = flashFrames[end];
+    }
+  }
+  return choice;
+}
+
+function timecode(frameNumber, precise = false) {
+  const ms = Math.round(frameNumber * 1000 / fps);
+  const min = String(Math.floor(ms / 60000)).padStart(2, "0");
+  const sec = String(Math.floor(ms / 1000) % 60).padStart(2, "0");
+  const fraction = String(ms % 1000).padStart(3, "0");
+  return `${min}:${sec}${precise ? `.${fraction}` : ""}`;
+}
+
+function rotateBasis() {
+  const cy = Math.cos(view.yaw), sy = Math.sin(view.yaw);
+  const cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
+  return { right: [-sy, cy, 0], up: [-cy * sp, -sy * sp, cp], eye: [cy * cp, sy * cp, sp] };
+}
+
+function fitCamera() {
+  const { right, up, eye } = rotateBasis();
+  const focal = screen.h * 1.04;
+  let distance = 14 * baseline;
+  for (const point of fitPoints) {
+    const relative = point.map((coordinate, axis) => coordinate - view.target[axis]);
+    const extent = dot(relative, eye) + Math.max(
+      focal * Math.abs(dot(relative, right)) / (screen.w * .44),
+      focal * Math.abs(dot(relative, up)) / (screen.h * .36)
+    );
+    distance = Math.max(distance, extent);
+  }
+  view.distance = distance * 1.06;
+}
+
+function project(point) {
+  const relative = [point[0] - view.target[0], point[1] - view.target[1], point[2] - view.target[2]];
+  const depth = view.distance - dot(relative, basis.eye);
+  if (depth < .3 * baseline) return null;
+  const scale = screen.h * 1.04 / depth;
+  return {
+    x: screen.w / 2 + scale * dot(relative, basis.right),
+    y: screen.h * .52 - scale * dot(relative, basis.up), depth, scale
+  };
+}
+
+function projectedPoint(index) {
+  if (projected[index] === undefined) projected[index] = project(activeVariant.xyz[index]);
+  return projected[index];
+}
+
+function line(a, b, color, width = 1) {
+  const first = project(a), last = project(b);
+  if (!first || !last) return;
+  ctx.beginPath();
+  ctx.moveTo(first.x, first.y);
+  ctx.lineTo(last.x, last.y);
+  ctx.lineWidth = width;
+  ctx.strokeStyle = color;
+  ctx.stroke();
+}
+
+function circle(x, y, radius, color) {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, TAU);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function drawGrid() {
+  const span = Math.max(bounds[0][1] - bounds[0][0], bounds[1][1] - bounds[1][0], baseline);
+  const ideal = span / 16;
+  const power = 10 ** Math.floor(Math.log10(ideal));
+  const step = [1, 2, 5, 10].find(factor => factor * power >= ideal) * power;
+  const [xmin, ymin] = bounds.map(([min]) => step * Math.floor(min / step));
+  const [xmax, ymax] = bounds.map(([, max]) => step * Math.ceil(max / step));
+  const style = "#6a9a8630";
+  for (let x = xmin; x <= xmax; x += step) line([x, ymin, 0], [x, ymax, 0], style);
+  for (let y = ymin; y <= ymax; y += step) line([xmin, y, 0], [xmax, y, 0], style);
+  line([xmin, 0, 0], [xmax, 0, 0], "#7c9f8b5a");
+  line([0, ymin, 0], [0, ymax, 0], "#7c9f8b5a");
+}
+
+function drawCameras() {
+  line(cameras[0], cameras[1], "#cfdfd3", 1.2);
+  for (const position of cameras) {
+    const p = project(position);
+    if (!p) continue;
+    ctx.fillStyle = "#d2e2d9";
+    ctx.fillRect(p.x - 2.3, p.y - 2.3, 4.6, 4.6);
+  }
+  const origin = project(cameras[0]);
+  if (origin) {
+    ctx.font = "11px system-ui, sans-serif";
+    ctx.fillStyle = "#b0c7ba";
+    ctx.fillText("Cameras", origin.x + 8, origin.y + 13);
+  }
+}
+
+function drawAxes() {
+  const cx = screen.w - 41, cy = screen.h - 40;
+  const axes = [["X", "#e2b3a2"], ["Y", "#a4d1c1"], ["Z", "#c8bfe8"]];
+  ctx.font = "10px ui-monospace, monospace";
+  axes.forEach(([label, color], axis) => {
+    const x = basis.right[axis], y = -basis.up[axis];
+    const length = Math.hypot(x, y);
+    if (length < .11) return;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + x * 22, cy + y * 22);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, cx + x * (22 + 7 / length), cy + y * (22 + 7 / length));
+  });
+  ctx.textAlign = "start";
+  ctx.textBaseline = "alphabetic";
+  circle(cx, cy, 2, "#dae6dc");
+}
+
+function drawScene() {
+  const { xyz, stride, frames: flashFrames } = activeVariant;
+  if (viewDirty) {
+    basis = rotateBasis();
+    projected = new Array(xyz.length);
+    viewDirty = false;
+  }
+  ctx.clearRect(0, 0, screen.w, screen.h);
+  drawGrid();
+  if (context.checked) {
+    for (let i = 0; i < xyz.length; i += stride) {
+      const p = projectedPoint(i);
+      if (p) circle(p.x, p.y, clamp(1 + p.scale * baseline * .14, 1.5, 3), "#77afa36a");
+    }
+  }
+  drawCameras();
+  const trailFrames = Number(trail.value) * fps;
+  for (let i = activeStart; i < activeEnd; i++) {
+    const p = projectedPoint(i);
+    if (!p) continue;
+    const age = trailFrames ? clamp((frame - flashFrames[i]) / trailFrames, 0, 1) : 0;
+    const radius = clamp(3.1 + p.scale * baseline * .19, 3.4, 6.5);
+    ctx.globalAlpha = 1 - .68 * age;
+    const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius * 4);
+    glow.addColorStop(0, "#ffdf8f88");
+    glow.addColorStop(1, "#ffdf8f00");
+    circle(p.x, p.y, radius * 4, glow);
+    circle(p.x, p.y, radius, "#ffe5a0");
+    circle(p.x, p.y, radius * .42, "#fff5cd");
+  }
+  ctx.globalAlpha = 1;
+  const selection = selected >= 0 ? projectedPoint(selected) : null;
+  if (selection) {
+    ctx.beginPath();
+    ctx.arc(selection.x, selection.y, 10, 0, TAU);
+    ctx.strokeStyle = "#fff4cf";
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+  }
+  drawAxes();
+}
+
+function drawTimeline() {
+  const { bins } = activeVariant;
+  const { tw: width, th: height } = screen;
+  const fraction = (frame - firstFrame) / (lastFrame - firstFrame);
+  const x = clamp(width * fraction, 1, width - 1);
+  plot.clearRect(0, 0, width, height);
+  const barWidth = width / bins.length;
+  bins.forEach((value, i) => {
+    if (!value) return;
+    const barHeight = Math.sqrt(value / maxBin) * (height - 5);
+    plot.fillStyle = "#648c7c";
+    plot.fillRect(i * barWidth, height - barHeight, Math.max(1, barWidth - 1), barHeight);
+  });
+  plot.fillStyle = "#d4efb6";
+  plot.fillRect(x - .6, 0, 1.2, height);
+  plot.beginPath();
+  plot.moveTo(x - 3, 0);
+  plot.lineTo(x + 3, 0);
+  plot.lineTo(x, 5);
+  plot.fill();
+}
+
+function updateTime() {
+  const flashFrames = activeVariant.frames;
+  const seconds = Number(trail.value);
+  activeStart = lowerBound(flashFrames, frame - Math.floor(seconds * fps));
+  activeEnd = lowerBound(flashFrames, frame + 1);
+  const active = activeEnd - activeStart;
+  scrub.value = frame;
+  const currentTime = timecode(frame, true);
+  scrub.setAttribute("aria-valuetext", `${currentTime}, camera 1 frame ${frame}`);
+  byId("time-text").textContent = currentTime;
+  byId("frames").textContent = `C1 ${frame.toLocaleString()} · C2 ${(frame - offset).toLocaleString()}`;
+  byId("count").replaceChildren(Object.assign(document.createElement("strong"), { textContent: active }),
+    ` ${active === 1 ? "flash" : "flashes"} ${seconds ? "in trail" : "in frame"}`);
+  byId("previous").disabled = flashFrames.length === 0 || frame <= flashFrames[0];
+  byId("next").disabled = flashFrames.length === 0 || frame >= flashFrames[flashFrames.length - 1];
+}
+
+function tick(now) {
+  raf = 0;
+  if (playing) {
+    const elapsed = Math.max(0, now - startTime);
+    const current = Math.min(lastFrame, Math.floor(playhead + elapsed * fps * playingRate / 1000));
+    if (frame !== current) {
+      frame = current;
+      updateTime();
+    }
+    if (current === lastFrame) setPlaying(false);
+  }
+  drawScene();
+  drawTimeline();
+  if (playing) requestDraw();
+}
+
+function requestDraw() {
+  if (!raf) raf = requestAnimationFrame(tick);
+}
+
+function pauseAndSeek(nextFrame) {
+  setPlaying(false);
+  clearDetails();
+  frame = clamp(Math.round(nextFrame), firstFrame, lastFrame);
+  updateTime();
+  requestDraw();
+}
+
+function setPlaying(value) {
+  if (playing === value) return;
+  playing = value;
+  if (value) {
+    if (frame === lastFrame) {
+      frame = firstFrame;
+      updateTime();
+    }
+    clearDetails();
+    playhead = frame;
+    startTime = performance.now();
+    playingRate = Number(byId("speed").value);
+  }
+  playButton.textContent = value ? "Ⅱ Pause" : "▶ Play";
+  playButton.setAttribute("aria-label", value ? "Pause" : "Play");
+  requestDraw();
+}
+
+function sizeCanvas(canvas, target, width, height, ratio) {
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  target.setTransform(ratio, 0, 0, ratio, 0, 0);
+}
+
+function resize() {
+  screen.w = viewport.clientWidth;
+  screen.h = viewport.clientHeight;
+  screen.tw = density.clientWidth;
+  screen.th = density.clientHeight;
+  screen.dpr = Math.min(window.devicePixelRatio || 1, 2);
+  sizeCanvas(viewport, ctx, screen.w, screen.h, screen.dpr);
+  sizeCanvas(density, plot, screen.tw, screen.th, screen.dpr);
+  if (view.fit) fitCamera();
+  viewDirty = true;
+  requestDraw();
+}
+
+function setView(yaw, pitch) {
+  Object.assign(view, { yaw, pitch, target: pivot.slice(), fit: true });
+  fitCamera();
+  viewDirty = true;
+  requestDraw();
+}
+
+function zoom(factor) {
+  view.distance = clamp(view.distance * factor, 1.8 * baseline, 600 * baseline);
+  view.fit = false;
+  viewDirty = true;
+  requestDraw();
+}
+
+function orbit(dx, dy) {
+  view.yaw = (view.yaw - dx * .007) % TAU;
+  view.pitch = clamp(view.pitch + dy * .007, -1.5, 1.5);
+  view.fit = false;
+  viewDirty = true;
+  requestDraw();
+}
+
+function pan(dx, dy) {
+  const { right, up } = rotateBasis();
+  const units = view.distance / (screen.h * 1.04);
+  view.target = view.target.map((coordinate, axis) => coordinate + units * (dy * up[axis] - dx * right[axis]));
+  view.fit = false;
+  viewDirty = true;
+  requestDraw();
+}
+
+function clearDetails() {
+  selected = -1;
+  byId("details").hidden = true;
+}
+
+function inspectAt(x, y) {
+  const { points, stride } = activeVariant;
+  let closest = 12;
+  let index = -1;
+  function consider(i) {
+    const p = projectedPoint(i);
+    if (!p) return;
+    const distance = Math.hypot(p.x - x, p.y - y);
+    if (distance < closest) {
+      closest = distance;
+      index = i;
+    }
+  }
+  for (let i = activeStart; i < activeEnd; i++) consider(i);
+  if (context.checked) {
+    for (let i = 0; i < points.length; i += stride) consider(i);
+  }
+  if (index < 0) {
+    clearDetails();
+    requestDraw();
+    return;
+  }
+  const [pointFrame, px, py, pz] = points[index];
+  pauseAndSeek(pointFrame);
+  selected = index;
+  byId("point-time").textContent = timecode(pointFrame, true);
+  byId("point-frames").textContent = `Frames ${pointFrame.toLocaleString()} / ${(pointFrame - offset).toLocaleString()}`;
+  byId("point-position").textContent = `X ${px.toFixed(2)} · Y ${py.toFixed(2)} · Z ${pz.toFixed(2)}`;
+  byId("details").hidden = false;
+}
+
+function wireViewport() {
+  const pointers = new Map();
+  let moved = false;
+  const distance = positions => Math.hypot(positions[0].x - positions[1].x, positions[0].y - positions[1].y);
+  viewport.addEventListener("pointerdown", event => {
+    if (event.button !== 0 && event.button !== 2) return;
+    if (pointers.size === 0) moved = false;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, button: event.button,
+      originX: event.clientX, originY: event.clientY });
+    if (pointers.size > 1) moved = true;
+    viewport.setPointerCapture(event.pointerId);
+  });
+  viewport.addEventListener("pointermove", event => {
+    const point = pointers.get(event.pointerId);
+    if (!point) return;
+    const previous = pointers.size === 2 ? distance([...pointers.values()]) : 0;
+    const dx = event.clientX - point.x, dy = event.clientY - point.y;
+    point.x = event.clientX;
+    point.y = event.clientY;
+    if (pointers.size === 2) {
+      const current = distance([...pointers.values()]);
+      if (current > 1 && previous > 1) zoom(previous / current);
+    } else if (pointers.size === 1) {
+      moved ||= Math.hypot(point.x - point.originX, point.y - point.originY) > 3;
+      if (moved) {
+        if (event.shiftKey || point.button === 2) pan(dx, dy);
+        else orbit(dx, dy);
+      }
+    }
+  });
+  const release = event => {
+    const point = pointers.get(event.pointerId);
+    if (!point) return;
+    if (!moved && event.type === "pointerup" && point.button === 0 && pointers.size === 1) {
+      const rect = viewport.getBoundingClientRect();
+      inspectAt(event.clientX - rect.left, event.clientY - rect.top);
+    }
+    pointers.delete(event.pointerId);
+  };
+  for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) viewport.addEventListener(event, release);
+  viewport.addEventListener("contextmenu", event => event.preventDefault());
+  viewport.addEventListener("wheel", event => {
+    event.preventDefault();
+    const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+    zoom(Math.exp(clamp(delta, -350, 350) * .0015));
+  }, { passive: false });
+  viewport.addEventListener("keydown", event => {
+    const directions = { ArrowLeft: [12, 0], ArrowRight: [-12, 0], ArrowUp: [0, 12], ArrowDown: [0, -12] };
+    if (directions[event.key]) orbit(...directions[event.key]);
+    else if (event.key === "+" || event.key === "=") zoom(.86);
+    else if (event.key === "-") zoom(1.16);
+    else return;
+    event.preventDefault();
+  });
+}
+
+scrub.min = firstFrame;
+scrub.max = lastFrame;
+byId("start-time").textContent = timecode(firstFrame);
+byId("mid-time").textContent = timecode((firstFrame + lastFrame) / 2);
+byId("end-time").textContent = timecode(lastFrame);
+scrub.addEventListener("input", () => pauseAndSeek(Number(scrub.value)));
+const scrubDensity = event => {
+  const rect = density.getBoundingClientRect();
+  pauseAndSeek(firstFrame + (event.clientX - rect.left) / rect.width * (lastFrame - firstFrame));
+};
+density.addEventListener("pointerdown", event => {
+  density.setPointerCapture(event.pointerId);
+  scrubDensity(event);
+});
+density.addEventListener("pointermove", event => {
+  if (density.hasPointerCapture(event.pointerId)) scrubDensity(event);
+});
+byId("previous").addEventListener("click", () => {
+  const frames = activeVariant.frames;
+  pauseAndSeek(frames[lowerBound(frames, frame) - 1]);
+});
+byId("next").addEventListener("click", () => {
+  const frames = activeVariant.frames;
+  pauseAndSeek(frames[lowerBound(frames, frame + 1)]);
+});
+playButton.addEventListener("click", () => setPlaying(!playing));
+byId("speed").addEventListener("change", () => {
+  if (playing) {
+    playhead = frame;
+    startTime = performance.now();
+    playingRate = Number(byId("speed").value);
+  }
+});
+trail.addEventListener("change", () => { updateTime(); requestDraw(); });
+context.addEventListener("change", () => { byId("context-legend").style.visibility = context.checked ? "visible" : "hidden"; requestDraw(); });
+byId("zoom-in").addEventListener("click", () => zoom(.84));
+byId("zoom-out").addEventListener("click", () => zoom(1.19));
+byId("top").addEventListener("click", () => setView(-Math.PI / 2, Math.PI / 2));
+byId("reset").addEventListener("click", () => setView(-1.2, .76));
+byId("close-details").addEventListener("click", () => { clearDetails(); requestDraw(); });
+document.addEventListener("keydown", event => {
+  if (event.code === "Space" && !event.repeat && !event.target.closest?.("button, input, select")) {
+    event.preventDefault();
+    setPlaying(!playing);
+  }
+});
+wireViewport();
+new ResizeObserver(resize).observe(viewport);
+window.addEventListener("resize", resize);
+frame = initialFrame();
+
+function showVariant(variant) {
+  setPlaying(false);
+  clearDetails();
+  activeVariant = variant;
+  viewDirty = true;
+  byId("total").textContent = variant.points.length.toLocaleString();
+  if (variants.length > 1) {
+    const reference = variants[0];
+    const loss = reference.points.length - variant.points.length;
+    byId("retention").textContent = variant === reference ? "Reference" :
+      `${Math.abs(loss).toLocaleString()} ${loss < 0 ? "more" : "fewer"} than ${reference.minParallaxDeg}°`;
+    for (const choice of variants) choice.button.setAttribute("aria-pressed", String(choice === variant));
+  }
+  updateTime();
+  requestDraw();
+}
+
+if (variants.length > 1) {
+  for (const variant of variants) {
+    const button = document.createElement("button");
+    button.type = "button";
+    const count = document.createElement("small");
+    count.textContent = variant.points.length.toLocaleString();
+    button.append(`${variant.minParallaxDeg}°`, count);
+    button.setAttribute("aria-label", `${variant.minParallaxDeg}° minimum parallax, ${count.textContent} detections`);
+    button.addEventListener("click", () => showVariant(variant));
+    variant.button = button;
+    byId("parallax-buttons").append(button);
+  }
+  byId("comparison").hidden = false;
+}
+showVariant(defaultVariant);
+</script>
+</body>
+</html>

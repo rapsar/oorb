@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>OOrb · Stereo reconstruction</title>
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="/" aria-label="OOrb home"><span class="orbit-mark" aria-hidden="true"></span>OOrb</a>
+    <span class="local">Local processing</span>
+  </header>
+  <main>
+    <div class="intro">
+      <h1>Stereo reconstruction</h1>
+      <p>Choose two overlapping 360° movies, then detect, calibrate, and reconstruct their flashes.</p>
+    </div>
+    <div class="workspace">
+      <form id="run-form" class="setup">
+        <section class="panel" aria-labelledby="movies-heading">
+          <h2 id="movies-heading">Movies</h2>
+          <div class="fields movie-fields">
+            <div>
+              <label for="movie1">Camera 1</label>
+              <div class="path-row"><input id="movie1" list="local-movies" placeholder="Local path" required>
+                <button class="subtle" type="button" data-pick="movie1" aria-label="Browse for camera 1 movie">Browse</button></div>
+            </div>
+            <div>
+              <label for="movie2">Camera 2</label>
+              <div class="path-row"><input id="movie2" list="local-movies" placeholder="Local path" required>
+                <button class="subtle" type="button" data-pick="movie2" aria-label="Browse for camera 2 movie">Browse</button></div>
+            </div>
+          </div>
+          <datalist id="local-movies"></datalist>
+          <div class="fields movie-fields movie-settings" id="movie-settings"></div>
+        </section>
+        <section class="panel" aria-labelledby="detector-heading">
+          <div class="section-head"><h2 id="detector-heading">Detection</h2><button id="defaults" type="button" class="text-button">Restore defaults</button></div>
+          <div class="fields" id="detection-fields"></div>
+          <p class="hint">The top and bottom 10% of each panorama are excluded.</p>
+          <details>
+            <summary>Advanced detection</summary>
+            <div class="fields" id="advanced-fields"></div>
+            <p class="hint model" id="model"></p>
+          </details>
+        </section>
+        <section class="panel" aria-labelledby="depth-heading">
+          <h2 id="depth-heading">Reconstruction</h2>
+          <div class="fields depth-fields" id="depth-fields"></div>
+          <p class="hint">Measure the distance between the two cameras in meters. Higher parallax favors stable depth.</p>
+          <div class="output-settings">
+            <label for="output-directory">Output folder</label>
+            <div class="path-row"><input id="output-directory" placeholder="Same folder as camera 1">
+              <button class="subtle" type="button" data-pick="output-directory" aria-label="Browse for output folder">Browse</button></div>
+            <p class="hint">Each run saves its files in a new subfolder.</p>
+          </div>
+        </section>
+        <div class="actions">
+          <button class="primary" id="run" type="submit" disabled>Run full pipeline <span aria-hidden="true">→</span></button>
+          <p role="alert" id="form-error" class="error" hidden></p>
+        </div>
+      </form>
+      <aside>
+        <section class="panel monitor" aria-labelledby="monitor-heading">
+          <div class="section-head"><h2 id="monitor-heading">Run monitor</h2><span id="state" class="status">Ready</span></div>
+          <p class="run-name" id="run-name" hidden></p>
+          <p class="run-name" id="run-directory" hidden></p>
+          <ol id="stages" class="stages">
+            <li data-stage="camera1"><span class="stage-dot" aria-hidden="true"></span><div><strong>Detect camera 1</strong><small></small></div></li>
+            <li data-stage="camera2"><span class="stage-dot" aria-hidden="true"></span><div><strong>Detect camera 2</strong><small></small></div></li>
+            <li data-stage="reconstruct"><span class="stage-dot" aria-hidden="true"></span><div><strong>Calibrate &amp; reconstruct</strong><small></small></div></li>
+          </ol>
+          <progress id="progress" aria-label="Pipeline frame progress" max="1" value="0" hidden></progress>
+          <p class="message" id="message" role="status">Select two movies and run the pipeline.</p>
+          <div id="run-results" class="result-actions" hidden>
+            <a class="primary" id="viewer" href="#">Open 3D viewer <span aria-hidden="true">↗</span></a>
+            <div class="downloads">
+              <a id="reconstruction" href="#">3D CSV</a><a id="calibration" href="#">Calibration</a>
+              <a id="camera1" href="#">Camera 1 CSV</a><a id="camera2" href="#">Camera 2 CSV</a>
+              <a id="offline-viewer" href="#">Offline viewer</a>
+            </div>
+          </div>
+          <div class="monitor-actions">
+            <button id="stop" class="subtle" type="button" hidden>Stop run</button>
+            <a id="log" class="subtle" href="#" hidden>Pipeline log</a>
+          </div>
+        </section>
+        <section class="panel history" id="history" aria-labelledby="history-heading" hidden>
+          <h2 id="history-heading">Recent runs</h2>
+          <ul id="runs"></ul>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <dialog id="file-picker" aria-labelledby="picker-heading">
+    <div class="section-head"><h2 id="picker-heading">Choose a local movie</h2>
+      <form method="dialog"><button class="subtle" aria-label="Close browser">Close</button></form></div>
+    <div class="path-row"><input id="picker-path" aria-label="Directory path"><button class="subtle" id="picker-go" type="button">Go</button></div>
+    <p class="error" role="alert" id="picker-error" hidden></p>
+    <div class="picker-entries" id="picker-entries" aria-label="Directory contents"></div>
+    <div class="picker-footer"><button class="subtle" id="picker-up" type="button">‹ Parent folder</button>
+      <button class="primary" id="picker-use" type="button">Use this folder</button></div>
+  </dialog>
+</body>
+</html>
