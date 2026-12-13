@@ -27,7 +27,7 @@ SLOTS = 3
 
 # This executable also runs directly from tests/.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from panorama import usable_rows
+from panorama import analysis_frame_bounds, usable_rows
 
 
 @dataclass(frozen=True)
@@ -38,7 +38,7 @@ class Proposal:
     crop_y: int
 
 
-def decode(path, limit, skip_initial_s, use_luma, timestamps, shared, shape, free, ready):
+def decode(path, limit, first_frame, use_luma, timestamps, shared, shape, free, ready):
     import av
     from av.video.reformatter import ColorRange
 
@@ -52,7 +52,6 @@ def decode(path, limit, skip_initial_s, use_luma, timestamps, shared, shape, fre
             decode_s += perf_counter() - started
             if not math.isfinite(fps) or fps <= 0:
                 raise RuntimeError(f'Invalid video frame rate {fps}')
-            first_frame = math.ceil(skip_initial_s * fps)
             index = emitted = 0
             while limit is None or emitted < limit:
                 started = perf_counter()
@@ -215,8 +214,20 @@ def benchmark(config, library, cnn=None):
         shape = (int(metadata.get(cv2.CAP_PROP_FRAME_HEIGHT)), int(metadata.get(cv2.CAP_PROP_FRAME_WIDTH)))
         if not metadata.isOpened() or min(shape) < 1:
             raise RuntimeError(f'Could not read the video dimensions for {config.video}')
+        fps = metadata.get(cv2.CAP_PROP_FPS)
+        frame_count = int(metadata.get(cv2.CAP_PROP_FRAME_COUNT))
     finally:
         metadata.release()
+
+    if not math.isfinite(fps) or fps <= 0:
+        raise ValueError(f'Invalid video frame rate {fps}')
+    first_frame, stop_frame = analysis_frame_bounds(frame_count, fps, config.skip_initial_s, config.skip_final_s)
+    limit = config.frames
+    if config.skip_final_s:
+        retained = stop_frame - first_frame
+        if retained < 1:
+            raise ValueError('No frames remain after trimming')
+        limit = retained if limit is None else min(limit, retained)
 
     use_luma = config.channel == 'luma'
     plane_count = 4 if use_luma else 3
@@ -227,14 +238,14 @@ def benchmark(config, library, cnn=None):
     for slot in range(SLOTS):
         free.put(slot)
     export = config.detections_csv is not None
-    decoder = ctx.Process(target=decode, args=(config.video, config.frames, config.skip_initial_s, use_luma, export,
+    decoder = ctx.Process(target=decode, args=(config.video, limit, first_frame, use_luma, export,
                                                shared, shape, free, ready))
     decoder.start()
 
     try:
         message = receive(ready)
         if message[0] != 'metadata':
-            raise RuntimeError('The selected video has no frames after the start cut')
+            raise RuntimeError('The selected video has no frames after trimming')
         _, fps, luma_scale, first_frame = message
         if not math.isfinite(fps) or fps <= 0:
             raise RuntimeError(f'Invalid video frame rate {fps}')
@@ -354,6 +365,7 @@ def main():
     parser.add_argument('--batch-size', type=int, default=128, help='capacity of the reusable RGB patch buffer')
     parser.add_argument('--frames', type=int, help='limit the benchmark to this many frames')
     parser.add_argument('--skip-initial-s', type=float, default=0., help='initial seconds to skip before initializing the EWMA')
+    parser.add_argument('--skip-final-s', type=float, default=0., help='final seconds to exclude from detection')
     parser.add_argument('--progress-interval', type=int, default=5000, help='frames between progress messages')
     parser.add_argument('--cnn-checkpoint', type=Path, help='optional PyTorch training checkpoint (.pt)')
     parser.add_argument('--cnn-model-root', type=Path, help='directory containing training/models.py (inferred if omitted)')
@@ -363,8 +375,8 @@ def main():
     parser.add_argument('--detections-csv', type=Path,
                         help='save accepted flashes with zero-based frame/pixel coordinates and elapsed video seconds')
     config = parser.parse_args()
-    if not math.isfinite(config.skip_initial_s) or config.skip_initial_s < 0:
-        parser.error('--skip-initial-s must be finite and nonnegative')
+    if any(not math.isfinite(seconds) or seconds < 0 for seconds in (config.skip_initial_s, config.skip_final_s)):
+        parser.error('Start and end cuts must be finite and nonnegative')
     if not config.video.is_file():
         parser.error(f'Video file does not exist: {config.video}')
     if config.patch_size < 1 or config.patch_size % 2 == 0:

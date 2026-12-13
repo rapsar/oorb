@@ -7,7 +7,6 @@ The source videos supply frame counts, dimensions and FPS without decoding frame
 import argparse
 import csv
 import json
-import math
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,7 +17,7 @@ import numpy as np
 from calibrate_space import (DEFAULT_PERSISTENT_WINDOWS, DEFAULT_POSE_THRESHOLD_DEG, PERSISTENT_CELL_DEG,
                              PERSISTENT_WINDOW_S, estimate_pose, persistent_locations, pose_inliers)
 from calibrate_time import DEFAULT_COUNT_TRANSFORM, calibrate_counts
-from panorama import POLE_FRACTION, usable_rows
+from panorama import POLE_FRACTION, analysis_frame_bounds, usable_rows
 from stereo_geometry import StereoPose, singleton_indices
 from triangulate import MatchOptions, reconstruct
 from utils import xy2alpha
@@ -84,22 +83,23 @@ def read_detections(path, video):
 def calibrate_and_reconstruct(first, second, video1, video2, *, options=MatchOptions(), baseline_m=None,
                               max_offset=None, pose_threshold_deg=DEFAULT_POSE_THRESHOLD_DEG, pose_trials=20_000,
                               persistent_windows=DEFAULT_PERSISTENT_WINDOWS, sync_count_transform=DEFAULT_COUNT_TRANSFORM,
-                              skip_initial_s=0.):
+                              skip_initial_s=0., skip_final_s=0.):
     if not np.isclose(video1.fps, video2.fps, rtol=0, atol=1e-5):
         raise ValueError('A constant frame offset requires matching source frame rates')
     if baseline_m is not None and (not np.isfinite(baseline_m) or baseline_m <= 0):
         raise ValueError('The baseline must be a finite positive distance in meters')
-    if not math.isfinite(skip_initial_s) or skip_initial_s < 0:
-        raise ValueError('The start cut must be finite and nonnegative')
-    first_frame1, first_frame2 = (math.ceil(skip_initial_s * video.fps) for video in (video1, video2))
-    if min(video1.frames - first_frame1, video2.frames - first_frame2) < 8:
-        raise ValueError('At least eight frames must remain in both movies after the start cut')
+    (first_frame1, stop_frame1), (first_frame2, stop_frame2) = (
+        analysis_frame_bounds(video.frames, video.fps, skip_initial_s, skip_final_s) for video in (video1, video2)
+    )
+    if min(stop_frame1 - first_frame1, stop_frame2 - first_frame2) < 8:
+        raise ValueError('At least eight frames must remain in both movies after trimming')
     start = perf_counter()
-    after_cut1, after_cut2 = first.frames >= first_frame1, second.frames >= first_frame2
-    interior1 = np.flatnonzero(after_cut1 & usable_rows(first.xy[:, 1], video1.height))
-    interior2 = np.flatnonzero(after_cut2 & usable_rows(second.xy[:, 1], video2.height))
-    counts1 = np.bincount(first.frames[interior1] - first_frame1, minlength=video1.frames - first_frame1)
-    counts2 = np.bincount(second.frames[interior2] - first_frame2, minlength=video2.frames - first_frame2)
+    retained1 = (first.frames >= first_frame1) & (first.frames < stop_frame1)
+    retained2 = (second.frames >= first_frame2) & (second.frames < stop_frame2)
+    interior1 = np.flatnonzero(retained1 & usable_rows(first.xy[:, 1], video1.height))
+    interior2 = np.flatnonzero(retained2 & usable_rows(second.xy[:, 1], video2.height))
+    counts1 = np.bincount(first.frames[interior1] - first_frame1, minlength=stop_frame1 - first_frame1)
+    counts2 = np.bincount(second.frames[interior2] - first_frame2, minlength=stop_frame2 - first_frame2)
     time = calibrate_counts(counts1, counts2, max_offset=max_offset, count_transform=sync_count_transform)
     offset = time.offset_frames + first_frame1 - first_frame2
 
@@ -131,12 +131,13 @@ def calibrate_and_reconstruct(first, second, video1, video2, *, options=MatchOpt
     report = {
         'camera1': asdict(video1), 'camera2': asdict(video2),
         'analysis_first_frames': [first_frame1, first_frame2],
+        'analysis_stop_frames': [stop_frame1, stop_frame2],
         'temporal': {**asdict(time), 'offset_frames': offset, 'offset_seconds': offset / video1.fps,
                      'window_offsets': [value + first_frame1 - first_frame2 for value in time.window_offsets],
                      'convention': 'frame1 = frame2 + offset_frames'},
         'pole_exclusion': {'fraction_each_end': POLE_FRACTION,
-                           'excluded_detections_camera1': int(after_cut1.sum()) - len(interior1),
-                           'excluded_detections_camera2': int(after_cut2.sum()) - len(interior2)},
+                           'excluded_detections_camera1': int(retained1.sum()) - len(interior1),
+                           'excluded_detections_camera2': int(retained2.sum()) - len(interior2)},
         'persistent_location_filter': {
             'min_occupied_windows': persistent_windows, 'window_s': PERSISTENT_WINDOW_S,
             'cell_degrees': PERSISTENT_CELL_DEG,
@@ -200,6 +201,8 @@ def main():
     parser.add_argument('--baseline-m', type=float, help='Measured camera spacing for metric XYZ')
     parser.add_argument('--max-offset', type=int, help='Largest absolute offset to search, in frames')
     parser.add_argument('--skip-initial-s', type=float, default=0., help='initial seconds to exclude from synchronization and reconstruction')
+    parser.add_argument('--skip-final-s', type=float, default=0.,
+                        help='final seconds to exclude from synchronization and reconstruction')
     parser.add_argument('--sync-count-transform', choices=('log1p', 'raw'), default=DEFAULT_COUNT_TRANSFORM,
                         help='Count transform for temporal correlation (default: log1p)')
     parser.add_argument('--pose-threshold-deg', type=float, default=DEFAULT_POSE_THRESHOLD_DEG,
@@ -233,7 +236,7 @@ def main():
                                                    pose_trials=args.pose_trials,
                                                    persistent_windows=args.persistent_windows,
                                                    sync_count_transform=args.sync_count_transform,
-                                                   skip_initial_s=args.skip_initial_s)
+                                                   skip_initial_s=args.skip_initial_s, skip_final_s=args.skip_final_s)
         write_outputs(args.output, calibration, report, result, first, second)
     except (OSError, ValueError, np.linalg.LinAlgError) as exc:
         parser.exit(1, f'{exc}\n')

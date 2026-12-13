@@ -135,12 +135,14 @@ class ReconstructionTests(unittest.TestCase):
         np.testing.assert_allclose(fit.xyz, points[np.searchsorted(frame1, paired_frames)] * 1.8, atol=1e-7)
 
         report, fit = calibrate_and_reconstruct(a, b, video, video, baseline_m=1.8, pose_trials=500,
-                                                skip_initial_s=5)
+                                                skip_initial_s=5, skip_final_s=15)
         self.assertEqual(report['analysis_first_frames'], [150, 150])
+        self.assertEqual(report['analysis_stop_frames'], [1050, 1050])
         self.assertEqual(report['temporal']['offset_frames'], offset)
         paired_frames = a.frames[fit.indices1]
-        self.assertGreater(len(paired_frames), 60)
+        self.assertGreater(len(paired_frames), 40)
         self.assertTrue((b.frames[fit.indices2] >= 150).all())
+        self.assertTrue((paired_frames < 1050).all())
         np.testing.assert_array_equal(paired_frames, b.frames[fit.indices2] + offset)
         np.testing.assert_allclose(fit.xyz, points[np.searchsorted(frame1, paired_frames)] * 1.8, atol=1e-7)
 

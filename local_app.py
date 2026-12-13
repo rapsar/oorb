@@ -18,6 +18,8 @@ from threading import Event, Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+from panorama import analysis_frame_bounds
+
 
 PROJECT = Path(__file__).resolve().parent
 ASSETS = PROJECT / 'browser'
@@ -41,6 +43,7 @@ FIELDS = {
     'cnn_threads': dict(label='CNN CPU threads', default=min(4, os.cpu_count() or 4), min=1,
                         max=os.cpu_count() or 4, step=1, advanced=True),
     'skip_initial_s': dict(label='Skip at start (s)', default=60., min=0., max=3600., step='any', movies=True),
+    'skip_final_s': dict(label='Skip at end (s)', default=0., min=0., max=3600., step='any', movies=True),
     'min_parallax_deg': dict(label='Minimum parallax (°)', default=2., min=.1, max=30., step=.1, reconstruction=True),
     'baseline_m': dict(label='Measured camera spacing (m)', default=None, min=.001, max=1000., step='any', reconstruction=True),
 }
@@ -99,9 +102,10 @@ def viewer_html(folder, title, back_url='/'):
                   for row in csv.DictReader(file)]
     points.sort(key=lambda point: point[0])
     offset = report['temporal']['offset_frames']
-    trim1, trim2 = report.get('analysis_first_frames', (0, 0))
-    first = max(trim1, trim2 + offset)
-    last = min(report['camera1']['frames'], report['camera2']['frames'] + offset) - 1
+    start1, start2 = report.get('analysis_first_frames', (0, 0))
+    stop1, stop2 = report.get('analysis_stop_frames', (report['camera1']['frames'], report['camera2']['frames']))
+    first = max(start1, start2 + offset)
+    last = min(stop1, stop2 + offset) - 1
     data = {'points': points, 'fps': report['camera1']['fps'], 'offset': offset,
             'firstFrame': first, 'lastFrame': last, 'camera2': report['spatial']['camera2_center_in_camera1'],
             'minParallaxDeg': report['reconstruction']['options']['min_parallax_deg']}
@@ -234,9 +238,11 @@ class Runs:
             meta = [video_metadata(movie) for movie in movies]
             if not math.isclose(meta[0].fps, meta[1].fps, rel_tol=0, abs_tol=1e-5):
                 raise ValueError('Temporal calibration requires movies at the same frame rate')
-            totals = [video.frames - math.ceil(settings['skip_initial_s'] * video.fps) for video in meta]
+            bounds = [analysis_frame_bounds(video.frames, video.fps, settings['skip_initial_s'],
+                                            settings['skip_final_s']) for video in meta]
+            totals = [stop - first for first, stop in bounds]
             if min(totals) < 8:
-                raise ValueError('At least eight frames must remain after the start cut in each movie')
+                raise ValueError('At least eight frames must remain in both movies after trimming')
             self.update(job_id, totals=totals)
             (folder / 'settings.json').write_text(json.dumps({'movies': [str(movie) for movie in movies],
                                                              'settings': settings}, indent=2) + '\n', encoding='utf-8')
@@ -249,7 +255,7 @@ class Runs:
                            '--video1', str(movies[0]), '--video2', str(movies[1]),
                            '--output', str(folder / 'reconstruction.csv'), '--calibration', str(folder / 'calibration.json')]
                 for key, value in settings.items():
-                    if (FIELDS[key].get('reconstruction') or key == 'skip_initial_s') and value is not None:
+                    if (FIELDS[key].get('reconstruction') or FIELDS[key].get('movies')) and value is not None:
                         command.extend(('--' + key.replace('_', '-'), str(value)))
                 self._command(command, log, lambda line: self.update(job_id, message=line))
             report = json.loads((folder / 'calibration.json').read_text(encoding='utf-8'))
